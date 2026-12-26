@@ -38,7 +38,7 @@ describe('Main', () => {
     const content = 'This is a test content from URL.'
 
     const fetchMock = sinon.stub(global, 'fetch')
-    fetchMock.withArgs(sinon.match(url)).resolves({ text: () => content })
+    fetchMock.withArgs(sinon.match(url)).resolves({ ok: true, text: () => content })
     fetchMock.withArgs(sinon.match(templateUrl)).resolves({ text: () => "stub template content" })
     const PromptrServiceSpy = sinon.spy(PromptrService, 'call')
 
@@ -80,4 +80,57 @@ describe('Main', () => {
     PromptrServiceSpy.restore()
   })
   
+})
+
+describe('prompt source errors', () => {
+  let call
+  let error
+
+  beforeEach(() => {
+    call = sinon.stub(PromptrService, 'call').resolves(0)
+    error = sinon.stub(console, 'error')
+  })
+
+  afterEach(() => sinon.restore())
+
+  for (const file of ['./missing.txt', '../missing', '~/missing.md', path.resolve('missing.txt'), 'missing.txt']) {
+    it('rejects a missing prompt file: ' + file, async () => {
+      sinon.stub(fs, 'existsSync').returns(false)
+      sinon.stub(fs, 'readFileSync').throws(Object.assign(new Error(), { code: 'ENOENT' }))
+      assert.strictEqual(await Main.call(['node', 'Main.js', '-p', file]), 1)
+      sinon.assert.calledWith(error, sinon.match('Prompt file not found'))
+      sinon.assert.notCalled(call)
+    })
+  }
+
+  it('reports an unreadable file without calling the model', async () => {
+    sinon.stub(fs, 'existsSync').returns(true)
+    sinon.stub(fs, 'readFileSync').throws(Object.assign(new Error(), { code: 'EACCES' }))
+    assert.strictEqual(await Main.call(['node', 'Main.js', '-p', './unreadable']), 1)
+    sinon.assert.calledWith(error, sinon.match('Cannot read prompt file'))
+    sinon.assert.notCalled(call)
+  })
+
+  it('rejects HTTP errors without using the response body as a prompt', async () => {
+    const text = sinon.stub()
+    sinon.stub(global, 'fetch').resolves({ ok: false, status: 404, text })
+    assert.strictEqual(await Main.call(['node', 'Main.js', '-p', 'https://example.com/missing']), 1)
+    sinon.assert.calledWith(error, sinon.match('HTTP 404'))
+    sinon.assert.notCalled(text)
+    sinon.assert.notCalled(call)
+  })
+
+  it('reports a network failure', async () => {
+    sinon.stub(global, 'fetch').rejects(new TypeError('fetch failed'))
+    assert.strictEqual(await Main.call(['node', 'Main.js', '-p', 'https://example.com/prompt']), 1)
+    sinon.assert.calledWith(error, sinon.match('fetch failed'))
+    sinon.assert.notCalled(call)
+  })
+
+  it('passes a literal prompt mentioning a file through unchanged', async () => {
+    const prompt = 'Summarize docs/guide.md'
+    await Main.call(['node', 'Main.js', '-p', prompt])
+    sinon.assert.calledOnceWithExactly(call, prompt)
+    sinon.assert.notCalled(error)
+  })
 })
