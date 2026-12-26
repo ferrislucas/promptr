@@ -23,16 +23,32 @@ export default class Main {
 
     // Non-interactive mode
     let prompt = CliState.getPrompt() ?? ""
-    if (prompt.startsWith('http://') || prompt.startsWith('https://')) {
-      const response = await fetch(prompt)
-      prompt = await response.text()
-    } else if (fs.existsSync(prompt)) {
-      prompt = fs.readFileSync(prompt, 'utf-8')
-    } else if (prompt.startsWith('~')) {
-      const homeDir = os.homedir()
-      const filePath = path.join(homeDir, prompt.slice(1))
-      if (fs.existsSync(filePath)) {
-        prompt = fs.readFileSync(filePath, 'utf-8')
+    if (/^https?:\/\//i.test(prompt)) {
+      try {
+        const response = await fetch(prompt)
+        if (!response.ok) {
+          console.error('Could not load prompt (HTTP ' + response.status + ')')
+          return 1
+        }
+        prompt = await response.text()
+      } catch (error) {
+        console.error('Could not load prompt: ' + error.message)
+        return 1
+      }
+    } else if (prompt) {
+      const filePath = prompt.startsWith('~/') ? path.join(os.homedir(), prompt.slice(2)) : prompt
+      // A prompt can also be literal text. Only infer a missing file for
+      // explicit paths or a single token with a common prompt file suffix.
+      const looksLikePath = path.isAbsolute(filePath) || /^\.\.?[/\\]/.test(prompt) ||
+        /^\S+\.(txt|md)$/i.test(prompt)
+      if (fs.existsSync(filePath) || looksLikePath) {
+        try {
+          prompt = fs.readFileSync(filePath, 'utf-8')
+        } catch (error) {
+          const reason = error.code === 'ENOENT' ? 'Prompt file not found' : 'Cannot read prompt file'
+          console.error(reason + ': ' + prompt)
+          return 1
+        }
       }
     }
     return await PromptrService.call(prompt)

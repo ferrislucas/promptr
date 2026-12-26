@@ -13,6 +13,11 @@ I've found this to be a good workflow:
 - Use Promptr to execute your prompt. Provide the path to your prompt file using the `-p` option: 
 `promptr -p my_prompt.txt` 
 
+The `-p` option accepts literal text, an existing file or an HTTP(S) URL.
+Use an explicit path such as `./instructions` for a file without an extension.
+If an explicit path or a single filename ending in `.txt` or `.md` is missing,
+Promptr exits with an error. It also stops if the URL cannot be loaded.
+
 Promptr will apply the model's code directly to your files. Use your favorite git UI to inspect the results. 
 
 <br /><br />
